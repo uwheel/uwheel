@@ -78,8 +78,12 @@ impl<A: Aggregator> MutablePartialDeque<A> {
 
     /// Merges another mutable deque into this one
     pub fn merge(&mut self, other: &Self) {
-        self.inner.make_contiguous();
-        A::merge(self.as_mut_slice(), other.as_slice());
+        let slots = self.inner.make_contiguous();
+        // The slots of `other` are split in two if they wrap around the end of its buffer
+        let (front, back) = other.inner.as_slices();
+        let (slots_front, slots_back) = slots.split_at_mut(front.len().min(slots.len()));
+        A::merge(slots_front, front);
+        A::merge(slots_back, back);
     }
 
     /// Returns partial aggregate based on a given range
