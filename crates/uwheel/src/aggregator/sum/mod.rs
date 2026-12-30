@@ -48,17 +48,15 @@ macro_rules! sum_impl {
             #[multiversion(targets = "simd")]
             #[inline]
             fn merge(dst: &mut [$pa], src: &[$pa]) {
-                let (src_head, src_chunks, src_tail) = src.as_simd::<{ <$simd>::LEN }>();
-                let (dst_head, dst_chunks, dst_tail) = dst.as_simd_mut::<{ <$simd>::LEN }>();
-
-                // add to destination using scalar approach
-                for (d, s) in dst_head.iter_mut().zip(src_head.iter()) {
-                    *d += s;
-                }
+                // Split both slices at the same slots. `as_simd` would split each of them by its
+                // own memory address, and thereby add aggregates to the wrong slots.
+                let len = dst.len().min(src.len());
+                let (dst_chunks, dst_tail) = dst[..len].as_chunks_mut::<{ <$simd>::LEN }>();
+                let (src_chunks, src_tail) = src[..len].as_chunks::<{ <$simd>::LEN }>();
 
                 // add to destination using simd chunks
                 for (d, s) in dst_chunks.iter_mut().zip(src_chunks.iter()) {
-                    *d += s;
+                    *d = (<$simd>::from_array(*d) + <$simd>::from_array(*s)).to_array();
                 }
 
                 // add to destination using scalar approach
@@ -220,6 +218,29 @@ mod tests {
         let values = (0..1000u64).collect::<Vec<u64>>();
         let native_sum = values.iter().sum();
         assert_eq!(U64SumAggregator::combine_slice(&values), Some(native_sum));
+    }
+
+    #[cfg(feature = "simd")]
+    #[test]
+    fn simd_merge_test() {
+        // `src` may start at a different alignment than `dst`, and may be shorter or longer.
+        let src: Vec<u64> = (1..=300).collect();
+        for (dst_start, src_start) in [(0, 0), (0, 1), (1, 0), (3, 17), (31, 2)] {
+            for (dst_len, src_len) in [(200, 200), (200, 150), (150, 200), (200, 3), (3, 3)] {
+                let src = &src[src_start..][..src_len];
+                let mut dst = vec![1000; 300];
+                U64SumAggregator::merge(&mut dst[dst_start..][..dst_len], src);
+
+                let mut expected = vec![1000; 300];
+                for (d, s) in expected[dst_start..][..dst_len].iter_mut().zip(src) {
+                    *d += s;
+                }
+                assert_eq!(
+                    dst, expected,
+                    "dst {dst_start}+{dst_len}, src {src_start}+{src_len}"
+                );
+            }
+        }
     }
 
     #[cfg(feature = "simd")]

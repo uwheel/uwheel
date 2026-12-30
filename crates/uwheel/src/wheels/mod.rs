@@ -385,7 +385,11 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::{aggregator::sum::U32SumAggregator, duration::*, *};
+    use crate::{
+        aggregator::sum::{U32SumAggregator, U64SumAggregator},
+        duration::*,
+        *,
+    };
     use proptest::prelude::*;
 
     #[test]
@@ -711,6 +715,43 @@ mod tests {
         assert_eq!(wheel.read().landmark(), Some(6));
         // assert_eq!(wheel.read().interval(2.seconds()), Some(5));
         assert_eq!(wheel.read().interval(10.seconds()), Some(6));
+    }
+
+    // Two wheels that have seen `seconds` slots, with a different aggregate in each of them.
+    fn merge_after(seconds: u64) {
+        let mut wheel = RwWheel::<U64SumAggregator>::new(0);
+        let mut other = RwWheel::<U64SumAggregator>::new(0);
+        for second in 0..seconds {
+            wheel.insert(Entry::new(second, second * 1000));
+            other.insert(Entry::new(1000 * second, second * 1000));
+            wheel.advance(1.seconds());
+            other.advance(1.seconds());
+        }
+
+        let intervals = |wheel: &RwWheel<U64SumAggregator>| -> Vec<u64> {
+            (1..seconds.min(60))
+                .map(|s| wheel.read().interval((s as i64).seconds()).unwrap())
+                .collect()
+        };
+        let expected: Vec<u64> = intervals(&wheel)
+            .iter()
+            .zip(intervals(&other))
+            .map(|(a, b)| a + b)
+            .collect();
+
+        wheel.read().merge(other.read());
+        assert_eq!(intervals(&wheel), expected);
+    }
+
+    #[test]
+    fn merge_test_slots() {
+        merge_after(50);
+    }
+
+    #[test]
+    fn merge_test_wrapped_slots() {
+        // more slots than the seconds wheel retains
+        merge_after(90);
     }
 
     fn create_and_advance_wheel(start: u64, end: u64) -> u64 {
