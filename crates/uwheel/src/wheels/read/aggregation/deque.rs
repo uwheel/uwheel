@@ -1,6 +1,6 @@
 use super::{combine_or_insert, into_range};
 use crate::Aggregator;
-use core::ops::{Bound, Deref, DerefMut, Range, RangeBounds};
+use core::ops::{Deref, DerefMut, Range, RangeBounds};
 
 #[cfg(not(feature = "std"))]
 use alloc::collections::VecDeque;
@@ -199,11 +199,12 @@ impl<A: Aggregator> PrefixDeque<A> {
         self.prefix = MutablePartialDeque::from_vec(A::build_prefix(self.slots.as_slice()));
     }
     pub(crate) fn _from_deque(deque: &MutablePartialDeque<A>) -> Self {
-        let prefix = MutablePartialDeque::from_vec(A::build_prefix(deque.as_slice()));
-        Self {
+        let mut prefix_deque = Self {
             slots: deque.clone(),
-            prefix,
-        }
+            prefix: MutablePartialDeque::default(),
+        };
+        prefix_deque.rebuild_prefix();
+        prefix_deque
     }
     #[doc(hidden)]
     pub fn size_bytes(&self) -> usize {
@@ -245,19 +246,12 @@ impl<A: Aggregator> PrefixDeque<A> {
     where
         R: RangeBounds<usize>,
     {
-        let len = self.prefix.len();
-
-        let start = match range.start_bound() {
-            Bound::Included(&n) => n,
-            Bound::Excluded(&n) => n + 1,
-            Bound::Unbounded => 0,
-        };
-        let end = match range.end_bound() {
-            Bound::Included(&n) => n + 1,
-            Bound::Excluded(&n) => n - 1,
-            Bound::Unbounded => len - 1,
-        };
-        A::prefix_query(self.prefix.as_slice(), start, end)
+        let Range { start, end } = into_range(&range, self.prefix.len());
+        if start == end {
+            return Some(A::IDENTITY.clone());
+        }
+        // NOTE: the end of a prefix query is inclusive
+        A::prefix_query(self.prefix.as_slice(), start, end - 1)
     }
 }
 

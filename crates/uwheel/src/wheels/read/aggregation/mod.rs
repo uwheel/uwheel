@@ -478,7 +478,7 @@ mod tests {
         aggregator::{
             Compression,
             min::U64MinAggregator,
-            sum::{U32SumAggregator, U64SumAggregator},
+            sum::{I64SumAggregator, U32SumAggregator, U64SumAggregator},
         },
         wheels::read::hierarchical::HOUR_TICK_MS,
     };
@@ -530,6 +530,40 @@ mod tests {
             .with_data_layout(DataLayout::Prefix);
         // should panic as U64MinAggregator does not support prefix-sum
         let _wheel = Wheel::<U64MinAggregator>::new(conf);
+    }
+
+    #[test]
+    fn to_prefix_ranges_test() {
+        // More slots than the wheel retains, so that they wrap around the end of its deque.
+        let build = || {
+            let conf = WheelConf::new(HOUR_TICK_MS, NonZeroUsize::new(24).unwrap());
+            let mut wheel = Wheel::<I64SumAggregator>::new(conf);
+            for i in 0..50 {
+                wheel.insert_slot(WheelSlot::with_total(Some(i % 7 - 3)));
+                wheel.tick();
+            }
+            wheel
+        };
+        let wheel = build();
+        let mut prefix_wheel = build();
+        prefix_wheel.to_prefix();
+
+        let len = wheel.len();
+        assert_eq!(prefix_wheel.combine_range(..), wheel.combine_range(..));
+        for start in 0..len {
+            for end in start..len {
+                assert_eq!(
+                    prefix_wheel.combine_range(start..end),
+                    wheel.combine_range(start..end),
+                    "{start}..{end}"
+                );
+                assert_eq!(
+                    prefix_wheel.combine_range(start..=end),
+                    wheel.combine_range(start..=end),
+                    "{start}..={end}"
+                );
+            }
+        }
     }
 
     #[test]
