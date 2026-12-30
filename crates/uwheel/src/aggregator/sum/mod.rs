@@ -76,7 +76,7 @@ macro_rules! sum_impl {
             fn combine_inverse()
             -> Option<fn(Self::PartialAggregate, Self::PartialAggregate) -> Self::PartialAggregate>
             {
-                Some(|a, b| if a > b { a - b } else { 0 as $pa })
+                Some(|a, b| a - b)
             }
 
             #[cfg(feature = "simd")]
@@ -212,6 +212,22 @@ mod tests {
         assert_eq!(U64SumAggregator::prefix_query(&prefix_sum, 0, 1), Some(3));
         assert_eq!(U64SumAggregator::prefix_query(&prefix_sum, 1, 2), Some(5));
         assert_eq!(U64SumAggregator::prefix_query(&prefix_sum, 0, 2), Some(6));
+    }
+
+    #[test]
+    fn negative_sum_prefix_test() {
+        let partials = vec![5, -3, -4, 1];
+        let prefix_sum = I32SumAggregator::build_prefix(&partials);
+        assert_eq!(I32SumAggregator::prefix_query(&prefix_sum, 0, 2), Some(-2));
+        assert_eq!(I32SumAggregator::prefix_query(&prefix_sum, 1, 2), Some(-7));
+        assert_eq!(I32SumAggregator::prefix_query(&prefix_sum, 2, 3), Some(-3));
+
+        let partials = vec![0.5, -1.5, 0.25];
+        let prefix_sum = F64SumAggregator::build_prefix(&partials);
+        assert_eq!(
+            F64SumAggregator::prefix_query(&prefix_sum, 1, 2),
+            Some(-1.25)
+        );
     }
 
     #[cfg(feature = "simd")]
